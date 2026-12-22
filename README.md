@@ -12,16 +12,24 @@ Write a letter to the person you'll be in a year, or next spring, or on New Year
 
 ## Install
 
-**macOS 13 or later**, Apple Silicon or Intel:
+**macOS 13 or later**, Apple Silicon or Intel, in Terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/binaryofbaaj/tegami/main/install.sh | sh
 tegami write
 ```
 
-**From source:** `git clone https://github.com/binaryofbaaj/tegami && cd tegami && make install`
+**Windows 10 or 11**, in PowerShell or Windows Terminal:
 
-**Uninstall:** `rm ~/.local/bin/tegami`. Your letters stay in `~/.local/state/tegami` until you remove that folder too.
+```powershell
+irm https://raw.githubusercontent.com/binaryofbaaj/tegami/main/install.ps1 | iex
+```
+
+On Windows, letters open in Notepad unless you set `EDITOR`.
+
+**From source:** `git clone https://github.com/binaryofbaaj/tegami && cd tegami && make install` (on Windows, with [Swift](https://www.swift.org/install/windows/) installed: `.\build.ps1`)
+
+**Uninstall:** `rm ~/.local/bin/tegami`. Your letters stay in `~/.local/state/tegami` until you remove that folder too. (on Windows: `Remove-Item -Recurse $env:LOCALAPPDATA\Programs\tegami`)
 
 ## Use
 
@@ -51,4 +59,5 @@ You can't open a letter in tegami before its day, and the text isn't stored in p
 make            # .build/tegami
 make install    # ~/.local/bin/tegami
 make dist       # universal release package: dist/tegami-macos.tar.gz
+.\build.ps1 -Package   # Windows release package: dist\tegami-windows-x64.zip
 ```

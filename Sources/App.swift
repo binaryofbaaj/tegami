@@ -237,16 +237,30 @@ private func compose() -> String? {
     # Write to the person you'll be. Lines starting with # are left out.
     # Save and close the editor to seal it. Leave it empty to change your mind.
     """
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("tegami-\(getpid()).txt")
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("tegami-\(ProcessInfo.processInfo.processIdentifier).txt")
     try? template.write(to: file, atomically: true, encoding: .utf8)
     defer { try? FileManager.default.removeItem(at: file) }
-    let editor = ProcessInfo.processInfo.environment["VISUAL"] ?? ProcessInfo.processInfo.environment["EDITOR"]
-        ?? (FileManager.default.isExecutableFile(atPath: "/usr/bin/nano") ? "nano" : "vi")
+    let env = ProcessInfo.processInfo.environment
     let p = Process()
+    #if os(Windows)
+    // Notepad unless you've set an editor. Newer Notepad may return before you've closed it, so wait for a nod.
+    let editor = env["VISUAL"] ?? env["EDITOR"] ?? "notepad"
+    p.executableURL = URL(fileURLWithPath: env["ComSpec"] ?? "C:\\Windows\\System32\\cmd.exe")
+    p.arguments = ["/c", "\(editor) \"\(file.path)\""]
+    guard (try? p.run()) != nil else { return nil }
+    p.waitUntilExit()
+    if (try? String(contentsOf: file, encoding: .utf8)) == template {
+        print("Write your letter, save it, then press Enter here.", terminator: " ")
+        _ = readLine()
+    }
+    #else
+    let editor = env["VISUAL"] ?? env["EDITOR"]
+        ?? (FileManager.default.isExecutableFile(atPath: "/usr/bin/nano") ? "nano" : "vi")
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
     p.arguments = ["-c", "\(editor) \"$1\"", "sh", file.path]
     guard (try? p.run()) != nil else { return nil }
     p.waitUntilExit()
+    #endif
     guard let raw = try? String(contentsOf: file, encoding: .utf8) else { return nil }
     return raw.components(separatedBy: "\n").filter { !$0.hasPrefix("#") }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -265,6 +279,7 @@ private func compose() -> String? {
     """
 
     static func main() {
+        Console.setup()
         var args = Array(CommandLine.arguments.dropFirst())
         if args.contains("--help") || args.contains("-h") { print(usage); return }
         func take(_ flag: String) -> String? {
@@ -282,7 +297,7 @@ private func compose() -> String? {
             var opens: Date?
             if let o = openArg { guard let d = When.parse(o) else { fail("I don't know when \"\(o)\" is. Try: in 1 year, in 6 months, next spring, 2027-06-01") }; opens = d }
             let text: String
-            if isatty(STDIN_FILENO) == 1 {
+            if Console.stdinIsTTY {
                 guard let t = compose() else { fail("Couldn't open an editor. Set $EDITOR, or pipe the letter in: echo \"…\" | tegami write --open \"in 1 year\"") }
                 text = t
             } else {
@@ -290,7 +305,7 @@ private func compose() -> String? {
             }
             guard !text.isEmpty else { print("Nothing written; nothing sealed."); return }
             while opens == nil {
-                guard isatty(STDIN_FILENO) == 1 else { fail("When should it open? Add --open \"in 1 year\"") }
+                guard Console.stdinIsTTY else { fail("When should it open? Add --open \"in 1 year\"") }
                 print("When should it open? (in 1 year, in 6 months, next spring, new year, 2027-06-01): ", terminator: "")
                 guard let answer = readLine() else { fail("Not sealed.") }
                 opens = When.parse(answer)
@@ -331,9 +346,9 @@ private func compose() -> String? {
             return
         }
         let env = ProcessInfo.processInfo.environment
-        let tty = isatty(STDOUT_FILENO) == 1
+        let tty = Console.stdoutIsTTY
         let color = env["NO_COLOR"] == nil && (tty || env["FORCE_COLOR"] != nil)
-        if once || frameAt != nil || readFrame != nil || !tty || isatty(STDIN_FILENO) != 1 {
+        if once || frameAt != nil || readFrame != nil || !tty || !Console.stdinIsTTY {
             var (w, h) = tty ? terminalSize() : (100, 30)
             if let c = env["COLUMNS"].flatMap(Int.init), let l = env["LINES"].flatMap(Int.init) { (w, h) = (c, l) }
             let first = letters.first { $0.opened == nil } ?? letters.first
@@ -343,9 +358,7 @@ private func compose() -> String? {
             return
         }
 
-        signal(SIGINT) { _ in quitFlag = 1 }
-        signal(SIGTERM) { _ in quitFlag = 1 }
-        signal(SIGHUP) { _ in quitFlag = 1 }
+        Console.onQuit { _ in quitFlag = 1 }
         let terminal = Terminal()
         terminal.open()
         defer { terminal.close() }
@@ -397,7 +410,7 @@ private func compose() -> String? {
             case .reading(let l, let start, let scroll): frame = reading(w: s.0, h: s.1, letter: l, shown: Int((t - start) * 45), scroll: scroll, now: t, live: true)
             }
             write(clear + "\u{1b}[H" + frame.render(color: color))
-            usleep(50_000)
+            Console.sleep(50_000)
         }
     }
 
